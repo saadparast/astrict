@@ -21,6 +21,11 @@ env/
 *.swo
 *~
 
+# Node.js
+node_modules/
+out/
+*.vsix
+
 # Testing
 .coverage
 htmlcov/
