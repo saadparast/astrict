@@ -1,0 +1,121 @@
+# =============================================================================
+# ASTRICT GLOBAL RULES — Security & Compliance
+# Maintained by: Security team
+# Authority: Can BLOCK builds
+# =============================================================================
+
+rules:
+
+  - metadata:
+      id: "global.no-hardcoded-secrets"
+      version: "1.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: |
+        Required by SOC 2, PCI-DSS, GDPR.
+        Secrets in code = instant security audit failure.
+      references:
+        - "https://owasp.org/Top10/"
+      tags: ["security", "secrets", "compliance"]
+    layer: GLOBAL
+    severity: BLOCK
+    scope:
+      include: ["**/*.py", "**/*.js", "**/*.ts"]
+    pattern:
+      type: ai_pattern
+      ai_tool_patterns:
+        - "(?i)(api[_-]?key|secret[_-]?key|password|token)\\s*=\\s*[\\\"\''][A-Za-z0-9+/=]{8,}[\\\"\'']"
+    message: |
+      🚫 SECURITY: Hardcoded secret detected!
+      Use environment variables or a secrets vault.
+
+  - metadata:
+      id: "global.no-eval"
+      version: "1.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: "eval()/exec() allows arbitrary code execution — #1 injection vector."
+      tags: ["security", "injection"]
+    layer: GLOBAL
+    severity: BLOCK
+    scope:
+      include: ["**/*.py"]
+    pattern:
+      type: simple
+      target: "eval"
+    message: |
+      🚫 SECURITY: eval()/exec() detected — code injection risk!
+      Use ast.literal_eval() for safe parsing.
+
+  - metadata:
+      id: "global.no-pii-in-logs"
+      version: "1.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: "Logging PII violates GDPR and exposes user data."
+      tags: ["security", "privacy", "gdpr"]
+    layer: GLOBAL
+    severity: BLOCK
+    scope:
+      include: ["**/*.py", "**/*.js", "**/*.ts"]
+    pattern:
+      type: ai_pattern
+      ai_tool_patterns:
+        - "(?i)(log|print|console\\.log).*?(password|ssn|credit.?card)"
+    message: |
+      🚫 SECURITY: Possible PII in log output!
+      Mask or remove sensitive data before logging.
+
+  - metadata:
+      id: "global.no-float-money"
+      version: "1.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: |
+        Floating-point arithmetic causes rounding errors in financial
+        calculations. $0.1 + $0.2 != $0.3 in float math.
+        This is a common AI-generated code mistake.
+      tags: ["security", "finance", "ai-safety"]
+    layer: GLOBAL
+    severity: BLOCK
+    scope:
+      include: ["**/*.py"]
+    pattern:
+      type: ai_pattern
+      target_matches: "price|salary|balance|amount|total|cost|fee|payment|revenue"
+      value_type: "float"
+      ai_tool_patterns:
+        - "(?i)(price|salary|balance|amount|total|cost|fee|payment)\\s*=\\s*\\d+\\.\\d+"
+      correct_pattern: "from decimal import Decimal; price = Decimal('10.99')"
+    message: |
+      🚫 CRITICAL: Float used for financial value!
+      Floating-point math causes rounding errors.
+      $0.1 + $0.2 = $0.30000000000000004
+
+      🤖 AI tools commonly generate this mistake.
+
+      Fix: Use Decimal
+        from decimal import Decimal
+        price = Decimal("10.99")
+
+  - metadata:
+      id: "global.no-sql-concat"
+      version: "1.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: "String concatenation in SQL = SQL injection vulnerability."
+      tags: ["security", "sql-injection"]
+    layer: GLOBAL
+    severity: BLOCK
+    scope:
+      include: ["**/*.py"]
+    pattern:
+      type: ai_pattern
+      ai_tool_patterns:
+        - "(?i)(execute|cursor\\.execute)\\s*\\(\\s*f?[\\\"\''].*?(SELECT|INSERT|UPDATE|DELETE).*?\\+|\\{.*?\\}"
+    message: |
+      🚫 SECURITY: SQL string concatenation detected!
+      This is a SQL injection vulnerability.
+
+      Fix: Use parameterized queries
+        cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))

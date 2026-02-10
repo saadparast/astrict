@@ -1,0 +1,138 @@
+name: "Astrict — Code Policy & Tribal Knowledge Check"
+description: "Enforce team rules, tribal knowledge, and AI code safety using AST analysis"
+author: "saadparast"
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  rules-dir:
+    description: "Path to .astrict/ rules directory"
+    required: false
+    default: ".astrict"
+  fail-on-block:
+    description: "Fail the check on BLOCK violations"
+    required: false
+    default: "true"
+  fail-on-warn:
+    description: "Also fail on WARN violations"
+    required: false
+    default: "false"
+  show-metadata:
+    description: "Show rule author, incident, and rationale in output"
+    required: false
+    default: "true"
+  post-pr-comment:
+    description: "Post a PR comment with results"
+    required: false
+    default: "true"
+  python-version:
+    description: "Python version to use"
+    required: false
+    default: "3.11"
+
+outputs:
+  violations:
+    description: "Total number of violations found"
+  blocking:
+    description: "Number of blocking violations"
+  warnings:
+    description: "Number of warnings"
+  passed:
+    description: "Whether the scan passed (true/false)"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Astrict
+      shell: bash
+      run: pip install astrict
+
+    - name: Run Astrict Scan
+      id: scan
+      shell: bash
+      run: |
+        set +e
+        astrict scan . --rules "${{ inputs.rules-dir }}" --format json > /tmp/astrict-result.json 2>&1
+        EXIT_CODE=$?
+        set -e
+
+        # Parse results
+        VIOLATIONS=$(python3 -c "import json; d=json.load(open('/tmp/astrict-result.json')); print(d['summary']['total_violations'])" 2>/dev/null || echo "0")
+        BLOCKING=$(python3 -c "import json; d=json.load(open('/tmp/astrict-result.json')); print(d['summary']['blocking'])" 2>/dev/null || echo "0")
+        WARNINGS=$(python3 -c "import json; d=json.load(open('/tmp/astrict-result.json')); print(d['summary']['warnings'])" 2>/dev/null || echo "0")
+        PASSED=$(python3 -c "import json; d=json.load(open('/tmp/astrict-result.json')); print('true' if d['summary']['pass'] else 'false')" 2>/dev/null || echo "true")
+
+        echo "violations=$VIOLATIONS" >> $GITHUB_OUTPUT
+        echo "blocking=$BLOCKING" >> $GITHUB_OUTPUT
+        echo "warnings=$WARNINGS" >> $GITHUB_OUTPUT
+        echo "passed=$PASSED" >> $GITHUB_OUTPUT
+
+        # Print GitHub annotations
+        astrict scan . --rules "${{ inputs.rules-dir }}" --format github 2>/dev/null || true
+
+        # Determine exit code
+        if [ "${{ inputs.fail-on-block }}" = "true" ] && [ "$BLOCKING" -gt 0 ]; then
+          echo "::error::Astrict found $BLOCKING blocking violations"
+          exit 1
+        fi
+        if [ "${{ inputs.fail-on-warn }}" = "true" ] && [ "$WARNINGS" -gt 0 ]; then
+          echo "::error::Astrict found $WARNINGS warnings (fail-on-warn enabled)"
+          exit 1
+        fi
+
+    - name: Post PR Comment
+      if: ${{ inputs.post-pr-comment == 'true' && github.event_name == 'pull_request' }}
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const fs = require('fs');
+          let result;
+          try {
+            result = JSON.parse(fs.readFileSync('/tmp/astrict-result.json', 'utf8'));
+          } catch (e) {
+            return;
+          }
+
+          const s = result.summary;
+          const passed = s.pass;
+          const icon = passed ? '✅' : '❌';
+
+          let body = `## 🛡️ Astrict Report\n\n`;
+          body += `${icon} **${passed ? 'Passed' : 'Failed'}** — `;
+          body += `${s.total_violations} violations (${s.blocking} blocking, ${s.warnings} warnings)\n\n`;
+
+          if (result.violations && result.violations.length > 0) {
+            for (const v of result.violations) {
+              const sev = v.severity === 'BLOCK' ? '🚫' : v.severity === 'WARN' ? '⚠️' : '💡';
+              body += `### ${sev} ${v.rule_id}\n`;
+              body += `**File:** \`${v.file}:${v.line}\`\n`;
+              if (v.author && v.author !== 'unknown') {
+                body += `**Author:** ${v.author}\n`;
+              }
+              if (v.incident) {
+                body += `**🔥 Incident:** ${v.incident}\n`;
+              }
+              body += `\n${v.message}\n\n`;
+              if (v.ai_safety_rule) {
+                body += `> 🤖 **AI Code Safety Rule** — Common in AI-generated code\n\n`;
+              }
+              body += `---\n\n`;
+            }
+          }
+
+          body += `\n📊 **Summary:** ${s.files_scanned} files | ${s.rules_applied} rules | ${s.scan_duration_ms.toFixed(0)}ms\n`;
+          body += `\n💡 Run \`astrict scan\` locally before pushing`;
+
+          github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body: body
+          });

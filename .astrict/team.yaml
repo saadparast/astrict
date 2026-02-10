@@ -1,0 +1,109 @@
+# =============================================================================
+# ASTRICT TEAM RULES — Tribal Knowledge & Culture
+# Maintained by: Tech Lead
+# Authority: WARN (can become BLOCK with justification)
+# =============================================================================
+# HOW TO ADD RULES:
+# 1. After an incident: encode the lesson as a rule
+# 2. After a team decision: encode the standard as a rule
+# 3. Always include: author, rationale, incident/decision_pr
+# =============================================================================
+
+rules:
+
+  # -------------------------------------------------------------------------
+  # INCIDENT-DRIVEN RULES (born from production failures)
+  # -------------------------------------------------------------------------
+
+  - metadata:
+      id: "team.no-requests-without-timeout"
+      version: "1.0.0"
+      author: "@your-senior-dev"
+      created: "2026-01-01"
+      rationale: |
+        HTTP requests without timeout can hang indefinitely.
+        Replace this with YOUR team's actual incident story.
+        Example: "On 2024-03-15, a requests.get() without timeout
+        hung for 30 minutes and took down production."
+      incident: "YYYY-MM-DD-your-incident"
+      decision_pr: "#000"
+      previous_violations:
+        - "PR #000 - describe what happened"
+      tags: ["http", "timeout", "incident"]
+    layer: TEAM
+    severity: WARN
+    scope:
+      include: ["**/*.py"]
+    pattern:
+      type: ai_pattern
+      ai_tool_patterns:
+        - "requests\\.(get|post|put|delete|patch|head)\\([^)]*(?!timeout)[^)]*\\)"
+      correct_pattern: "requests.get(url, timeout=10)"
+    message: |
+      ⚠️ HTTP request without timeout detected!
+      This can hang indefinitely and block workers.
+
+      🤖 AI tools often omit timeout parameters.
+
+      Fix: Always specify timeout
+        requests.get(url, timeout=10)
+
+  # -------------------------------------------------------------------------
+  # DECISION-DRIVEN RULES (team standards)
+  # -------------------------------------------------------------------------
+
+  - metadata:
+      id: "team.use-pathlib-not-os-path"
+      version: "1.0.0"
+      author: "@your-tech-lead"
+      created: "2026-01-01"
+      rationale: |
+        Team decided to use pathlib over os.path.
+        pathlib is more Pythonic, cross-platform, and chainable.
+        Replace with your team's actual decision context.
+      decision_pr: "#000"
+      tags: ["python", "style", "decision"]
+    layer: TEAM
+    severity: WARN
+    scope:
+      include: ["**/*.py"]
+    pattern:
+      type: simple
+      target: "os.path"
+    message: |
+      ⚠️ os.path detected — use pathlib instead
+      Team standard (see decision PR).
+
+      Fix:
+        from pathlib import Path
+        path = Path("dir") / "file.txt"
+
+  # -------------------------------------------------------------------------
+  # AI CODE SAFETY RULES (catch AI-generated mistakes)
+  # -------------------------------------------------------------------------
+
+  - metadata:
+      id: "team.no-console-log-sensitive"
+      version: "1.0.0"
+      author: "@your-tech-lead"
+      created: "2026-01-01"
+      rationale: |
+        AI coding tools frequently generate console.log() with
+        sensitive data like passwords, tokens, and user info.
+      tags: ["javascript", "security", "ai-safety"]
+    layer: TEAM
+    severity: WARN
+    scope:
+      include: ["**/*.js", "**/*.ts"]
+    pattern:
+      type: ai_pattern
+      ai_tool_patterns:
+        - "console\\.log\\(.*?(password|token|secret|key|auth|credential)"
+      correct_pattern: "logger.info('User action completed', { userId: user.id })"
+    message: |
+      ⚠️ console.log() may leak sensitive data!
+      Use a proper logger and filter sensitive fields.
+
+      🤖 AI tools commonly generate this pattern.
+
+      Fix: logger.info("Action completed", { userId: user.id })
