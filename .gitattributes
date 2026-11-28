@@ -1,0 +1,7 @@
+# Normalise line endings so Windows and CI agree. Without this, git warns on
+# every file at every commit and diffs show phantom whole-file changes.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.gif binary
