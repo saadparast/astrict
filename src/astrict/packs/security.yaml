@@ -29,7 +29,7 @@ rules:
         type: ast
         handler: hardcoded_literal
         args:
-          target: "(?i).*(api_?key|secret|password|passwd|token|credential|private_?key|access_?key).*"
+          target: "(?i).*(api_?key|apikey|secret|password|passwd|credential|private_?key|access_?key|(access|auth|api|bearer|refresh|secret|session)_?token).*"
           min_length: 8
       message: |
         Hardcoded secret assigned to a credential-named variable.

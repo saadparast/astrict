@@ -436,7 +436,19 @@ def _walk(node):
 
 _PLACEHOLDER = re.compile(
     r"^(|x{3,}|\*{3,}|\.{3,}|changeme|placeholder|your[-_ ]?\w*|example\w*|dummy\w*|"
-    r"test\w*|fake\w*|redacted|none|null|todo|<[^>]*>|\$\{[^}]*\}|%s|\{\})$",
+    r"test\w*|fake\w*|sample\w*|mock\w*|foo\w*|bar\w*|redacted|none|null|todo|"
+    r"<[^>]*>|\$\{[^}]*\}|%s|\{\})$",
+    re.IGNORECASE,
+)
+
+# Credential prefixes the vendors themselves publish as non-production. Stripe
+# documents `sk_test_` / `pk_test_`; AWS uses AKIAIOSFODNN7EXAMPLE throughout
+# its own docs. Flagging these trains people to ignore the rule.
+_LOW_ENTROPY_WORD = re.compile(r"^[a-z][a-z_.\-]*$")
+
+_TEST_CREDENTIAL = re.compile(
+    r"^(sk_test_|pk_test_|rk_test_|whsec_test_|AKIAIOSFODNN7EXAMPLE|"
+    r"xoxb-test|ghp_test|test[-_])",
     re.IGNORECASE,
 )
 
@@ -476,11 +488,34 @@ def hardcoded_literal(parsed: ParsedFile, args: dict[str, Any]) -> list[Match]:
 
         raw = parsed.node_text(value)
         inner = raw.strip()
+        # Strip string prefixes (b"", r"", f"", u"", rb"") before the quotes.
+        # Without this, celery's `KEYPASSWORD = b"samplepassword"` kept its
+        # `b` and never matched the placeholder list.
+        inner = re.sub(r'^[A-Za-z]{1,2}(?=["\'`])', "", inner)
         for q in ('"""', "'''", '"', "'", "`"):
             if inner.startswith(q) and inner.endswith(q) and len(inner) >= 2 * len(q):
                 inner = inner[len(q) : -len(q)]
                 break
         if len(inner) < min_length or _PLACEHOLDER.match(inner.strip()):
+            continue
+        # A constant whose value is its own name is a sentinel, not a secret.
+        # Found in stripe-python:
+        #     API_KEY_SERIALIZATION_CONSTANT = "API_KEY_SERIALIZATION_CONSTANT"
+        if inner.strip().lower() == name.strip().lower():
+            continue
+        # Known test-credential prefixes published by the vendors themselves.
+        if _TEST_CREDENTIAL.match(inner.strip()):
+            continue
+        # An all-lowercase word with no digits is a sentinel or an identifier,
+        # not a credential. sqlalchemy produced three of these:
+        #     _DEFAULT_TOKEN = "_sa_default"
+        #     _UNICODE_TOKEN = "dbapiunicode"
+        #     _RELATIONSHIP_TOKEN = "relationship"
+        # A real secret carries entropy — digits, mixed case or symbols. A
+        # weak all-lowercase password in source is almost always a fixture,
+        # and missing one costs far less than crying wolf on every parser
+        # token in the codebase.
+        if _LOW_ENTROPY_WORD.match(inner.strip()):
             continue
         # An interpolated template is not a literal secret.
         if any(c.type in ("interpolation", "template_substitution") for c in value.named_children):

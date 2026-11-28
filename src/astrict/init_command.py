@@ -395,9 +395,21 @@ _IGNORE_TEMPLATE = """# Paths Astrict skips. One glob per line, # for comments.
 # are technically correct and completely useless.
 tests/**
 test/**
+t/**
+testing/**
 **/test_*.py
 **/*_test.py
 conftest.py
+
+# Example and documentation code is written to be read, not run in
+# production. It is full of placeholder credentials and deliberately terse
+# calls. celery ships a Django settings.py in examples/ whose SECRET_KEY
+# literally reads "This is not a secret, be sure to change this."
+examples/**
+example/**
+samples/**
+docs/**
+doc/**
 
 # Vendored and generated code is not yours to fix.
 **/vendor/**

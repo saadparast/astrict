@@ -36,7 +36,11 @@ rules:
           # Money-ish names overlap with measurement names: `order_total` is
           # money, `latency_total` is milliseconds. Tune this list for your
           # codebase rather than deleting the rule.
-          exclude_target: "(?i).*(latency|duration|elapsed|runtime|timeout|seconds|_ms|_pct|percent|ratio|rate|score|weight|distance|temperature|count|bytes).*"
+          #
+          # ML and scientific codebases: add `cost` here. "Cost function" is
+          # not money, but `total_cost` in a billing service is — the word is
+          # irreducibly ambiguous and no default can be right for both.
+          exclude_target: "(?i).*(latency|duration|elapsed|runtime|timeout|seconds|_ms|_pct|percent|ratio|rate|score|distance|temperature|count|bytes|loss|grad|logit|norm|temp|scale|prob|threshold|epoch|weight|bias|dim|alpha|beta|gamma|entropy|variance|mean|std|lr|sleep|backoff|interval|delay|wait|retry|jitter|size|length|offset|index).*"
           value_type: float
       message: |
         Float used for a monetary value.
@@ -71,6 +75,14 @@ rules:
           # Regression: matched `.*total.*` but is a duration, not money.
           - |
               latency_total = 1.5
+          # ML/statistics names overlap heavily with money names. Confirmed
+          # false positive while scanning an audio-ML codebase.
+          - |
+              total_loss = 0.0
+          - |
+              grad_norm_total = 2.0
+          - |
+              total_weight = 0.5
           - |
               request_duration_total = 0.25
           # A string that happens to contain a number is not a float.

@@ -787,3 +787,48 @@ def test_loader_records_load_errors(tmp_path):
     loader.load_file(bad)
     assert loader.load_errors
     assert str(bad) in loader.load_errors[0][0]
+
+
+# ---------------------------------------------------------------------------
+# False positives found by scanning real projects (28 Nov 2026)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "code,why",
+    [
+        # stripe-python: a sentinel whose value is its own name.
+        ('API_KEY_SERIALIZATION_CONSTANT = "API_KEY_SERIALIZATION_CONSTANT"',
+         "value equals the identifier"),
+        # celery: bytes literal kept its `b` prefix and dodged the placeholder list.
+        ('KEYPASSWORD = b"samplepassword"', "b-prefixed placeholder"),
+        # sqlalchemy: "token" means a parser token far more often than a credential.
+        ('_DEFAULT_TOKEN = "_sa_default"', "parser token"),
+        ('_UNICODE_TOKEN = "dbapiunicode"', "parser token"),
+        ('_RELATIONSHIP_TOKEN = "relationship"', "parser token"),
+        # stripe publishes sk_test_ as its own non-production prefix.
+        ('api_key = "sk_test_iter_forwards_options"', "vendor test credential"),
+    ],
+)
+def test_secret_rule_real_world_false_positives(rules, code, why):
+    assert "global.no-hardcoded-secrets" not in rule_ids(scan(code, rules)), why
+
+
+def test_secret_rule_still_catches_real_secrets(rules):
+    for code in (
+        'API_KEY = "sk_live_51H8xQ2eZvKYlo2C9abcd"',
+        'db_password = "Hunter2Hunter2!"',
+        'access_token = "ghp_A1b2C3d4E5f6G7h8I9j0"',
+    ):
+        assert "global.no-hardcoded-secrets" in rule_ids(scan(code, rules)), code
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "sleep_amount = 1.5",          # celery: a backoff duration, not money
+        "retry_interval_total = 0.5",
+        "wait_amount = 2.0",
+    ],
+)
+def test_money_rule_ignores_duration_names(rules, code):
+    assert "global.no-float-money" not in rule_ids(scan(code, rules))

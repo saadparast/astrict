@@ -305,7 +305,7 @@ CATALOG: list[RuleTemplate] = [
         ],
         extra_args={
             "value_type": "float",
-            "exclude_target": "(?i).*(latency|duration|elapsed|runtime|timeout|seconds|_ms|percent|ratio|rate|score|count|bytes).*",
+            "exclude_target": "(?i).*(latency|duration|elapsed|runtime|timeout|seconds|_ms|_pct|percent|ratio|rate|score|distance|temperature|count|bytes|loss|grad|logit|norm|temp|scale|prob|threshold|epoch|weight|bias|dim|alpha|beta|gamma|entropy|variance|mean|std|lr|sleep|backoff|interval|delay|wait|retry|jitter|size|length|offset|index).*",
         },
         default_severity="BLOCK",
         default_message="Float used for a monetary value.",
@@ -347,7 +347,7 @@ CATALOG: list[RuleTemplate] = [
             Slot("target", "Which variable names hold credentials?",
                  example="api_key, secret, password, token",
                  transform=_substring_alternation,
-                 default="api_key, apikey, secret, password, passwd, token, credential, private_key, access_key"),
+                 default="api_key, apikey, secret, password, passwd, access_token, auth_token, api_token, bearer_token, refresh_token, secret_token, session_token, credential, private_key, access_key"),
         ],
         extra_args={"min_length": 8},
         include=["**/*.py", "**/*.js", "**/*.ts", "**/*.go", "**/*.java"],
