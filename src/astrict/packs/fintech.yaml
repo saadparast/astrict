@@ -1,0 +1,134 @@
+# =============================================================================
+# ASTRICT — fintech pack (GLOBAL layer)
+#
+# The float-for-money rule is the flagship AI-code-safety rule, so it is the
+# one that most needs to be structural. The regex version caught exactly one
+# shape — `price = 10.99` — and missed every realistic way a float reaches a
+# money variable.
+# =============================================================================
+
+rules:
+
+  - metadata:
+      id: "global.no-float-money"
+      version: "2.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: |
+        Binary floating point cannot represent most decimal fractions, so
+        money arithmetic drifts. 0.1 + 0.2 == 0.30000000000000004. Over a
+        ledger this produces reconciliation breaks that are expensive to
+        find and impossible to explain to finance.
+
+        AI assistants generate float money constantly, because the training
+        data is full of tutorials that do.
+      tags: ["finance", "ai-safety", "correctness"]
+      layer: GLOBAL
+      severity: BLOCK
+      scope:
+        include: ["**/*.py"]
+        languages: ["python"]
+      pattern:
+        type: ast
+        handler: assignment_type
+        args:
+          target: "(?i).*(price|amount|balance|salary|total|cost|fee|payment|revenue|refund|subtotal|charge).*"
+          # Money-ish names overlap with measurement names: `order_total` is
+          # money, `latency_total` is milliseconds. Tune this list for your
+          # codebase rather than deleting the rule.
+          exclude_target: "(?i).*(latency|duration|elapsed|runtime|timeout|seconds|_ms|_pct|percent|ratio|rate|score|weight|distance|temperature|count|bytes).*"
+          value_type: float
+      message: |
+        Float used for a monetary value.
+        Use Decimal for anything that will be summed, compared or persisted.
+      fix: |
+        from decimal import Decimal
+        price = Decimal("10.99")
+      test_cases:
+        fail:
+          # The one shape the regex caught.
+          - |
+              price = 10.99
+          # Everything below it missed.
+          - |
+              rate = 1.5
+              total_cost = quantity * rate
+          - |
+              amount = float(raw_input_value)
+          - |
+              def charge(amount: float):
+                  return amount
+          - |
+              subtotal = cents / 100
+        pass:
+          - |
+              from decimal import Decimal
+              price = Decimal("10.99")
+          - |
+              price = 10
+          - |
+              quantity = 2.5
+          # Regression: matched `.*total.*` but is a duration, not money.
+          - |
+              latency_total = 1.5
+          - |
+              request_duration_total = 0.25
+          # A string that happens to contain a number is not a float.
+          - |
+              price = "10.99"
+
+  - metadata:
+      id: "global.no-insecure-hash-for-pii"
+      version: "2.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-05"
+      rationale: |
+        MD5 and SHA-1 are collision-broken and unsuitable for passwords in
+        any case, since they are fast by design. GDPR Art. 32 expects
+        state-of-the-art pseudonymisation.
+      tags: ["security", "gdpr", "crypto"]
+      layer: GLOBAL
+      severity: BLOCK
+      scope:
+        include: ["**/*.py"]
+        languages: ["python"]
+      pattern:
+        type: ast
+        handler: call_forbidden
+        args:
+          callee: "hashlib\\.(md5|sha1)"
+          # Python lets a caller declare a hash is not security-relevant.
+          # requests' HTTP Digest auth does exactly this, and RFC 2617
+          # mandates MD5 there. Honour the marker.
+          unless_kwarg: "usedforsecurity"
+          unless_kwarg_value: "False"
+      message: |
+        Broken hash algorithm used.
+        Use bcrypt or argon2 for passwords, SHA-256 with a salt otherwise.
+      fix: |
+        import bcrypt
+        digest = bcrypt.hashpw(secret.encode(), bcrypt.gensalt())
+      test_cases:
+        fail:
+          - |
+              import hashlib
+              digest = hashlib.md5(secret.encode()).hexdigest()
+          - |
+              import hashlib
+              h = hashlib.sha1(data)
+        pass:
+          - |
+              import hashlib
+              h = hashlib.sha256(data)
+          # Explicitly marked as not for security (found in requests 2.34.2).
+          - |
+              import hashlib
+              d = hashlib.md5(x, usedforsecurity=False).hexdigest()
+          - |
+              import hashlib
+              d = hashlib.sha1(x, usedforsecurity=False).hexdigest()
+          - |
+              import bcrypt
+              d = bcrypt.hashpw(s, bcrypt.gensalt())
+          - |
+              # md5 was removed in PR 42

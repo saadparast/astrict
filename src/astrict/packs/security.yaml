@@ -1,0 +1,186 @@
+# =============================================================================
+# ASTRICT — security pack (GLOBAL layer, BLOCK severity)
+#
+# Every rule here is structural (type: ast) and carries test_cases, so
+# `astrict test` proves it catches the bad form AND leaves compliant code
+# alone. The 2.0.0 regex versions of these rules fired on comments, strings
+# and compliant calls; these do not.
+# =============================================================================
+
+rules:
+
+  - metadata:
+      id: "global.no-hardcoded-secrets"
+      version: "2.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: |
+        Secrets in source control are an immediate SOC 2 / PCI-DSS audit
+        finding, and git history keeps them forever. Rotation is the only
+        remedy once committed, which is expensive and often incomplete.
+      references:
+        - "https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/"
+      tags: ["security", "secrets", "compliance"]
+      layer: GLOBAL
+      severity: BLOCK
+      scope:
+        include: ["**/*.py", "**/*.js", "**/*.ts", "**/*.tsx", "**/*.go", "**/*.java"]
+      pattern:
+        type: ast
+        handler: hardcoded_literal
+        args:
+          target: "(?i).*(api_?key|secret|password|passwd|token|credential|private_?key|access_?key).*"
+          min_length: 8
+      message: |
+        Hardcoded secret assigned to a credential-named variable.
+        Load it from the environment or a secrets manager instead.
+      fix: |
+        import os
+        API_KEY = os.environ["API_KEY"]
+      test_cases:
+        fail:
+          - |
+              API_KEY = "sk_live_51H8xQ2eZvKYlo2C9"
+          - |
+              db_password = "Hunter2Hunter2!"
+        pass:
+          # Environment lookups, calls and placeholders are all fine.
+          - |
+              import os
+              API_KEY = os.environ["API_KEY"]
+          - |
+              api_key = get_api_key()
+          - |
+              API_KEY = "<your-key-here>"
+          - |
+              password = ""
+          # A docstring that merely mentions the word is not a secret.
+          - |
+              def f():
+                  """Set the password from env."""
+                  return 1
+
+  - metadata:
+      id: "global.no-eval"
+      version: "2.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: |
+        eval()/exec() on any value that can reach user input is remote code
+        execution. There is almost always a narrower parser available.
+      tags: ["security", "injection"]
+      layer: GLOBAL
+      severity: BLOCK
+      scope:
+        include: ["**/*.py"]
+        languages: ["python"]
+      pattern:
+        type: ast
+        handler: call_forbidden
+        args:
+          callee: "(eval|exec)"
+      message: |
+        eval()/exec() detected — arbitrary code execution risk.
+      fix: |
+        import ast
+        value = ast.literal_eval(raw)   # safe for literals only
+      test_cases:
+        fail:
+          - |
+              result = eval(user_input)
+          - |
+              exec(payload)
+        pass:
+          # The old `simple` matcher substring-matched node text and flagged
+          # all three of these.
+          - |
+              import ast
+              value = ast.literal_eval(raw)
+          - |
+              score = my_evaluator(data)
+          - |
+              name = "eval"
+          - |
+              # never use eval() here
+
+  - metadata:
+      id: "global.no-pii-in-logs"
+      version: "2.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: |
+        Logs are replicated to aggregators, retained for months and read by
+        far more people than production data. PII in logs breaches GDPR
+        Art. 5(1)(c) data minimisation and Art. 32 security of processing.
+      tags: ["security", "privacy", "gdpr"]
+      layer: GLOBAL
+      severity: BLOCK
+      scope:
+        include: ["**/*.py", "**/*.js", "**/*.ts", "**/*.tsx"]
+      pattern:
+        type: ast
+        handler: arg_matches_identifier
+        args:
+          callee: "(logger|logging|log|LOG)\\.(debug|info|warning|warn|error|critical|exception)|print|console\\.(log|info|warn|error|debug)"
+          pattern: "(?i).*(password|passwd|ssn|social_security|credit_?card|card_?number|cvv|secret|api_?key|access_?token|date_of_birth|passport).*"
+      message: |
+        Possible PII or credential passed into log output.
+        Mask or drop the field before logging.
+      fix: |
+        logger.info("payment processed", extra={"user_id": user.id})
+      test_cases:
+        fail:
+          - |
+              import logging
+              logging.info(user.password)
+          - |
+              print(credit_card_number)
+        pass:
+          # The regex version flagged every one of these. None is a leak:
+          # the sensitive word appears only inside a string literal.
+          - |
+              import logging
+              logging.info("password reset email sent")
+          - |
+              logger.info("card_number field was rejected by validation")
+          - |
+              logger.info("payment ok", extra={"user_id": user.id})
+
+  - metadata:
+      id: "global.no-sql-concat"
+      version: "2.0.0"
+      author: "security@yourcompany.com"
+      created: "2026-01-01"
+      rationale: |
+        String-built SQL is the oldest injection vector there is, and AI
+        assistants reproduce it constantly because f-strings read nicely.
+      tags: ["security", "sql-injection", "ai-safety"]
+      layer: GLOBAL
+      severity: BLOCK
+      scope:
+        include: ["**/*.py"]
+        languages: ["python"]
+      pattern:
+        type: ast
+        handler: sql_injection
+        args:
+          callee: ".*\\.(execute|executemany|raw|executescript)"
+      message: |
+        SQL built by concatenation or interpolation — injection risk.
+        Pass parameters to the driver instead of formatting them in.
+      fix: |
+        cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
+      test_cases:
+        fail:
+          - |
+              cursor.execute("SELECT * FROM users WHERE id = " + user_id)
+          - |
+              cursor.execute(f"SELECT * FROM users WHERE id = {user_id}")
+        pass:
+          - |
+              cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
+          - |
+              cursor.execute("SELECT 1")
+          # Concatenation that has nothing to do with SQL.
+          - |
+              path = "/tmp/" + name

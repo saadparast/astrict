@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push: { branches: [main, master] }
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - name: Unit and regression tests
+        run: pytest tests/ -q
+      - name: Rules must pass their own pass/fail cases
+        run: astrict test .
+      - name: Rule files must be valid
+        run: astrict validate .
+      - name: Astrict scans itself
+        run: astrict scan .
+
+  # This job exists because astrict 2.0.0 shipped a wheel containing no code at
+  # all. `pip install -e .` resolves the package through an absolute path, so a
+  # broken build is invisible locally — it has to be checked against a real
+  # artifact in a clean environment.
+  distribution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install build twine
+      - run: python -m build
+
+      - name: Wheel must contain the package
+        run: |
+          python - <<'PY'
+          import glob, sys, zipfile
+          wheel = glob.glob("dist/*.whl")[0]
+          names = zipfile.ZipFile(wheel).namelist()
+          modules = [n for n in names if n.startswith("astrict/") and n.endswith(".py")]
+          packs = [n for n in names if n.endswith(".yaml")]
+          print(f"{wheel}: {len(modules)} modules, {len(packs)} packs")
+          if len(modules) < 10:
+              sys.exit(f"FAIL: wheel ships no code. Contents: {names}")
+          if not packs:
+              sys.exit("FAIL: rule packs missing from wheel")
+          if any("venv/" in n for n in names):
+              sys.exit("FAIL: a virtualenv leaked into the wheel")
+          PY
+
+      - name: Sdist must not carry a virtualenv
+        run: |
+          python - <<'PY'
+          import glob, os, sys, tarfile
+          sdist = glob.glob("dist/*.tar.gz")[0]
+          names = tarfile.open(sdist).getnames()
+          size_mb = os.path.getsize(sdist) / 1e6
+          venv = sum("venv/" in n for n in names)
+          src = sum(n.endswith(".py") and "/src/astrict/" in n for n in names)
+          print(f"{sdist}: {size_mb:.2f} MB, {len(names)} entries, {src} source files")
+          if venv:
+              sys.exit(f"FAIL: {venv} venv entries in sdist. Use `prune venv` in MANIFEST.in, "
+                       "not `global-exclude venv/*` — global-exclude does not prune a tree.")
+          if src < 10:
+              sys.exit("FAIL: sdist is missing the package source")
+          if size_mb > 2:
+              sys.exit(f"FAIL: sdist is {size_mb:.1f} MB; a linter sdist should be well under 1 MB")
+          PY
+
+      - run: twine check dist/*
+
+      - name: Clean-venv install must actually run
+        run: |
+          python -m venv /tmp/fresh
+          /tmp/fresh/bin/pip install dist/*.whl
+          /tmp/fresh/bin/astrict --version
+          /tmp/fresh/bin/astrict langs
+          /tmp/fresh/bin/astrict --help
+          cd /tmp && /tmp/fresh/bin/astrict init demo-проверка 2>/dev/null || true
+
+      - name: MCP handshake must work from the installed artifact
+        run: |
+          python -m venv /tmp/mcpv
+          /tmp/mcpv/bin/pip install dist/*.whl
+          mkdir -p /tmp/mcpproj && cd /tmp/mcpproj
+          /tmp/mcpv/bin/astrict init . >/dev/null 2>&1 || true
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | /tmp/mcpv/bin/astrict mcp > out.json
+          python - <<'PY'
+          import json, sys
+          msgs = [json.loads(l) for l in open("out.json") if l.strip()]
+          by_id = {m.get("id"): m for m in msgs}
+          assert by_id[1]["result"]["serverInfo"]["name"] == "astrict", by_id[1]
+          tools = [t["name"] for t in by_id[2]["result"]["tools"]]
+          print("MCP tools advertised:", tools)
+          assert len(tools) >= 6, tools
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/

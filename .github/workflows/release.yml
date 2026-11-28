@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write          # Trusted Publishing — no API token stored in secrets
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install build twine pytest -e ".[dev]"
+
+      # Never publish an artifact that has not been installed and run.
+      - run: pytest tests/ -q
+      - run: astrict test .
+      - run: python -m build
+      - run: twine check dist/*
+      - name: Verify the artifact before publishing
+        run: |
+          python - <<'PY'
+          import glob, sys, tarfile, zipfile
+          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          if len([n for n in names if n.startswith("astrict/") and n.endswith(".py")]) < 10:
+              sys.exit("refusing to publish a wheel with no code")
+          if any("venv/" in n for n in tarfile.open(glob.glob("dist/*.tar.gz")[0]).getnames()):
+              sys.exit("refusing to publish an sdist containing a virtualenv")
+          PY
+      - name: Smoke-test the built wheel
+        run: |
+          python -m venv /tmp/rel
+          /tmp/rel/bin/pip install dist/*.whl
+          /tmp/rel/bin/astrict --version
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

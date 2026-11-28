@@ -1,0 +1,112 @@
+# =============================================================================
+# ASTRICT — reliability pack (TEAM layer)
+#
+# These are the rules that come out of post-mortems rather than audits.
+# Each one names the incident that created it, which is the whole point:
+# a warning that says "this caused the March 15 outage" gets fixed.
+# =============================================================================
+
+rules:
+
+  - metadata:
+      id: "team.no-requests-without-timeout"
+      version: "2.0.0"
+      author: "@senior-backend-dev"
+      created: "2026-03-16"
+      incident: "2026-03-15-prod-hang"
+      decision_pr: "https://github.com/yourorg/yourrepo/pull/1842"
+      rationale: |
+        On March 15 a requests.get() with no timeout hung against a degraded
+        upstream. The worker pool filled, health checks still passed, and the
+        API was effectively down for 30 minutes before anyone could tell why.
+        requests has no default timeout — if you do not pass one, it waits
+        forever.
+      tags: ["reliability", "http", "ai-safety"]
+      layer: TEAM
+      severity: WARN
+      scope:
+        include: ["**/*.py"]
+        languages: ["python"]
+      pattern:
+        # This is the rule the 2.0.0 README expressed as
+        #   requests\.(get|post)\([^)]*(?!timeout)[^)]*\)
+        # which matched every call, compliant ones included, because the
+        # lookahead sits between two optional [^)]* groups. Structurally
+        # there is no ambiguity: either the keyword argument is in the
+        # argument list or it is not.
+        type: ast
+        handler: call_missing_kwarg
+        args:
+          callee: "requests\\.(get|post|put|patch|delete|head|options|request)"
+          kwarg: "timeout"
+      message: |
+        HTTP request without an explicit timeout.
+        This caused the 2026-03-15 production hang.
+      fix: |
+        requests.get(url, timeout=10)
+      test_cases:
+        fail:
+          - |
+              import requests
+              requests.get(url)
+          - |
+              import requests
+              requests.post(url, json=payload)
+          # Multi-line calls defeated the regex entirely.
+          - |
+              import requests
+              requests.get(
+                  url,
+                  headers=h,
+              )
+        pass:
+          - |
+              import requests
+              requests.get(url, timeout=10)
+          - |
+              import requests
+              requests.post(url, json=payload, timeout=(3, 30))
+          # Unknown kwargs mean we cannot prove absence, so we stay quiet.
+          - |
+              import requests
+              requests.get(url, **opts)
+          - |
+              session.get(url)
+
+  - metadata:
+      id: "team.no-pickle"
+      version: "2.0.0"
+      author: "@platform-lead"
+      created: "2026-02-02"
+      rationale: |
+        pickle.load executes arbitrary code during deserialisation. Any
+        pickle that crosses a trust boundary — cache, queue, upload — is a
+        remote code execution primitive.
+      tags: ["reliability", "security"]
+      layer: TEAM
+      severity: WARN
+      scope:
+        include: ["**/*.py"]
+        languages: ["python"]
+      pattern:
+        type: ast
+        handler: import_forbidden
+        args:
+          module: "(pickle|cPickle|dill)"
+      message: |
+        pickle imported. Deserialising untrusted pickles executes code.
+        Use json, or msgspec/pydantic for typed payloads.
+      fix: |
+        import json
+        data = json.loads(raw)
+      test_cases:
+        fail:
+          - |
+              import pickle
+          - |
+              from pickle import loads
+        pass:
+          - |
+              import json
+          - |
+              name = "pickle"

@@ -1,0 +1,4 @@
+# Deliberately non-compliant fixtures used by the regression suite.
+tests/fixtures/**
+# Rule packs are data, not code under enforcement.
+src/astrict/packs/**

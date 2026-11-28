@@ -1,0 +1,9 @@
+venv/
+.venv/
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.pyc
+.astrict/cache.db
+.astrict/personal.yaml

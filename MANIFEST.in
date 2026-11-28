@@ -1,0 +1,17 @@
+include LICENSE
+include README.md
+recursive-include src/astrict/packs *.yaml
+
+# `global-exclude venv/*` does NOT prune a directory tree: global-exclude
+# matches filenames, and a pattern containing a slash only catches direct
+# children. That is how a 7.5 MB virtualenv ended up inside the 2.0.0 sdist.
+# `prune` is the directive that actually removes a subtree.
+prune venv
+prune .venv
+prune build
+prune dist
+prune .git
+prune node_modules
+prune tests/fixtures
+global-exclude *.pyc
+global-exclude __pycache__
